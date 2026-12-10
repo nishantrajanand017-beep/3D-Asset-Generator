@@ -1,0 +1,39 @@
+# Secrets: API keys live here. Never commit. (.env.example is the safe template.)
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# User data: profile (name, email, ...), uploaded images and generated 3D models
+data/
+state/
+uploads/
+outputs/
+*.glb
+*.gltf
+*.obj
+*.fbx
+
+# Model weights / partial downloads (huge)
+*.safetensors
+*.ckpt
+*.part
+
+# Personal study docs (kept on this PC only). docs/images and docs/media stay: the README uses them.
+docs/*.pdf
+docs/*.html
+docs/build_guide.py
+docs/build_study.py
+docs/team/
+docs/team-word/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

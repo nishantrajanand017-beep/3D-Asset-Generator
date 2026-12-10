@@ -1,0 +1,14 @@
+# 3D Mania dependencies. Install with:
+#   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+# Minimum versions are the ones the app was tested with.
+
+fastapi>=0.166.0           # web server / API
+uvicorn>=0.56.0            # runs the FastAPI app
+python-multipart>=0.0.34   # form + image uploads in /api/chat
+requests>=2.34.2           # ComfyUI HTTP API, GitHub API
+websocket-client>=1.9.2    # ComfyUI live progress
+pillow>=13.0.0             # image sizes for the multi-view sheet
+openai>=3.66.0             # image drafts + OpenAI-compatible chat providers
+python-dotenv>=1.2.4       # reads .env
+pymongo>=4.20.2            # chat history in MongoDB
+keyring>=25.7.0            # keeps the GitHub token in the OS password store (Windows Credential Manager)

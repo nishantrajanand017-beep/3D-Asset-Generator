@@ -1,0 +1,1189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Mania</title>
+<link rel="icon" href="/static/vox.png">
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
+<style>
+  :root {
+    /* palette: ink / pine / jade / mint  +  Vox's lilac and grey */
+    --ink: #0a0a0b; --ink-2: #0f1011; --panel: #151618; --panel-2: #1c1d20; --panel-3: #25262a;
+    --pine: #285a48; --jade: #408a71; --mint: #b0e4cc;
+    --text: #e8e4ec; --muted: #9a999e; --vox: #7f7d81;
+    --line: rgba(255, 255, 255, .06); --line-2: rgba(255, 255, 255, .11); --line-3: rgba(255, 255, 255, .22);
+    --grey-bar: #2c2d31;
+    --danger: #f08a7e; --warn: #e6c56d;
+    --mono: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+    --r: 14px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; color: var(--text);
+    font: 14.5px/1.6 "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; background: var(--ink); }
+  /* soft glow + faint grid behind everything, drifting very slowly */
+  body::before { content: ""; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
+    background: radial-gradient(40% 35% at 70% 10%, rgba(64, 138, 113, .07), transparent 70%),
+                radial-gradient(35% 30% at 15% 90%, rgba(255, 255, 255, .035), transparent 70%);
+    animation: drift 28s ease-in-out infinite alternate; }
+  body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .5;
+    background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 44px 44px; mask-image: radial-gradient(70% 60% at 50% 30%, #000 30%, transparent 80%); }
+  @keyframes drift { to { transform: translate(4%, -3%) scale(1.06); } }
+  ::selection { background: var(--panel-3); color: var(--text); }
+  .mono { font-family: var(--mono); }
+  .app { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; }
+  button { font: inherit; }
+
+  /* ---------- motion ---------- */
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes reveal { from { opacity: 0; filter: blur(10px) saturate(.6); transform: scale(1.02); } to { opacity: 1; filter: none; transform: none; } }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(176, 228, 204, .45); } 100% { box-shadow: 0 0 0 7px rgba(176, 228, 204, 0); } }
+  @keyframes sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+  /* ---------- sidebar ---------- */
+  aside { width: 252px; flex: none; background: rgba(14, 15, 16, .88); backdrop-filter: blur(10px);
+    border-right: 1px solid var(--line); display: flex; flex-direction: column; height: 100%;
+    transition: margin-left .3s var(--ease); }
+  aside.closed { margin-left: -252px; }
+  .logo { display: flex; align-items: center; gap: 10px; padding: 18px 18px 14px; font-weight: 650; letter-spacing: -.01em; }
+  .logo svg { color: var(--mint); }
+  .side-top { padding: 4px 12px 8px; }
+  .side-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border-radius: 10px;
+    border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font-size: 13.5px; cursor: pointer;
+    transition: background .2s, border-color .2s, transform .15s; }
+  .side-btn:hover { background: var(--panel-2); border-color: var(--line-3); }
+  .side-btn:active { transform: scale(.98); }
+  .side-label { font: 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--vox); padding: 16px 20px 6px; }
+  .chat-list { flex: 1; overflow-y: auto; padding: 0 10px 10px; scrollbar-color: var(--panel-3) transparent; }
+  .chat-item { display: flex; align-items: center; border-radius: 9px; position: relative; animation: rise .35s var(--ease) both;
+    transition: background .2s; }
+  .chat-item a { flex: 1; min-width: 0; padding: 8px 10px; color: var(--muted); text-decoration: none; font-size: 13.5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .2s; }
+  .chat-item:hover { background: var(--panel); } .chat-item:hover a { color: var(--text); }
+  .chat-item.active { background: var(--panel-2); } .chat-item.active a { color: var(--text); }
+  .chat-item.active::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--mint); }
+  .chat-item .del { visibility: hidden; border: none; background: none; color: var(--vox); cursor: pointer; padding: 6px 8px; border-radius: 8px; }
+  .chat-item:hover .del { visibility: visible; } .chat-item .del:hover { color: var(--danger); }
+  .side-empty { color: var(--vox); font-size: 13px; padding: 8px 10px; }
+  .side-foot { padding: 12px 18px; font: 11.5px var(--mono); color: var(--vox); border-top: 1px solid var(--line); }
+  .side-foot::before { content: "●"; margin-right: 6px; color: var(--jade); }
+  .side-foot.off::before { color: var(--warn); }
+  .scrim { display: none; }
+  @media (max-width: 800px) {
+    aside { position: fixed; z-index: 20; left: 0; top: 0; bottom: 0; }
+    aside:not(.closed) + .scrim { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 10; animation: fade .2s; }
+  }
+
+  /* ---------- header ---------- */
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+  .menu { border: none; background: none; color: var(--muted); width: 34px; height: 34px; border-radius: 9px; cursor: pointer;
+    display: grid; place-items: center; transition: background .2s, color .2s; }
+  .menu:hover { background: var(--panel); color: var(--text); }
+  .model-badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+    border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font-size: 13px; cursor: pointer;
+    transition: border-color .2s, background .2s; }
+  .model-badge:hover { border-color: var(--line-3); background: var(--panel-2); }
+  .model-badge .k { font: 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--vox); }
+  .model-badge .def { font: 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mint);
+    border: 1px solid var(--pine); border-radius: 999px; padding: 0 6px; }
+  .model-badge.hint { border-color: var(--jade); animation: hintglow 2.8s ease-in-out infinite; }
+  @keyframes hintglow { 0%, 100% { box-shadow: 0 0 0 0 rgba(176, 228, 204, 0); }
+    50% { box-shadow: 0 0 0 5px rgba(176, 228, 204, .12), 0 0 18px -4px rgba(176, 228, 204, .45); } }
+  .model-badge { white-space: nowrap; min-width: 0; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 560px) { .model-badge .k { display: none; } .status { gap: 10px; } }
+  .status { margin-left: auto; display: flex; gap: 16px; font: 11.5px var(--mono); color: var(--muted); }
+  .status > span { white-space: nowrap; }
+  .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; background: var(--vox); vertical-align: 1px; }
+  .dot.ok { background: var(--mint); animation: pulse 2.4s ease-out infinite; }
+  .dot.warn { background: var(--warn); } .dot.bad { background: var(--danger); }
+  @media (max-width: 1100px) { .status .lbl { display: none; } }
+
+  /* ---------- thread ---------- */
+  main { flex: 1; overflow-y: auto; scrollbar-color: var(--panel-3) transparent; }
+  .thread:empty { display: none; }
+  .thread { max-width: 760px; margin: 0 auto; padding: 8px 16px 28px; }
+  .empty { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 16px; }
+  .empty > * { animation: rise .6s var(--ease) both; }
+  .empty > *:nth-child(2) { animation-delay: .08s; } .empty > *:nth-child(3) { animation-delay: .16s; } .empty > *:nth-child(4) { animation-delay: .24s; }
+  .empty h1 { font-size: 30px; font-weight: 650; letter-spacing: -.02em; margin: 0 0 8px; }
+  .empty h1 .agent-name { color: var(--mint); }
+  .empty p { color: var(--muted); margin: 0 0 26px; max-width: 520px; }
+  .hero img { display: block; image-rendering: pixelated; }
+  .empty .hero img { width: 76px; height: 76px; margin: 0 auto 16px; animation: bob 4s ease-in-out infinite;
+    filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .6)); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 640px; }
+  .chip { border: 1px solid var(--line-2); border-radius: 999px; padding: 7px 14px; color: var(--muted);
+    background: rgba(21, 22, 24, .7); font-size: 13px; cursor: pointer; transition: all .2s var(--ease); }
+  .chip:hover { color: var(--text); border-color: var(--line-3); background: var(--panel-2); transform: translateY(-1px); }
+
+  .msg { margin: 20px 0; display: flex; animation: rise .4s var(--ease) both; }
+  .msg.user { justify-content: flex-end; }
+  .msg.user .bubble { background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px 14px 4px 14px;
+    padding: 10px 16px; white-space: pre-wrap; overflow-wrap: break-word; }
+  .msg.user .img { max-width: 240px; max-height: 240px; border-radius: 12px; display: block; margin-left: auto; border: 1px solid var(--line-2); }
+  .stack { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 75%; }
+  .msg.bot { gap: 12px; }
+  .avatar { flex: none; width: 30px; height: 30px; display: grid; place-items: center; }
+  .avatar img { width: 28px; height: 28px; display: block; }
+  .msg.bot .content { flex: 1; min-width: 0; padding-top: 1px; white-space: pre-wrap; word-wrap: break-word; }
+  .who { font-size: 13px; font-weight: 650; color: var(--mint); margin-bottom: 1px; white-space: normal; }
+  .content code { font: 12.5px var(--mono); background: var(--panel); border: 1px solid var(--line); padding: 1px 5px; border-radius: 5px; }
+  .content a { color: var(--mint); text-underline-offset: 3px; }
+  .typing span { display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%;
+    background: var(--vox); animation: blink 1.2s infinite; }
+  .typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+  .slow { display: block; font-size: 12.5px; color: var(--muted); margin-top: 4px; animation: fade .4s; }
+  .sugs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; white-space: normal; }
+  .sugs .chip { animation: rise .35s var(--ease) both; }
+  .sugs .chip:nth-child(2) { animation-delay: .06s; } .sugs .chip:nth-child(3) { animation-delay: .12s; }
+
+  /* ---------- cards (draft, job, push) share one look ---------- */
+  .card, .job, .draft, .push { margin-top: 12px; border: 1px solid var(--line-2); border-radius: var(--r); padding: 14px;
+    background: linear-gradient(180deg, rgba(28, 29, 32, .8), rgba(21, 22, 24, .8)); white-space: normal;
+    animation: pop .45s var(--ease) both; }
+  .kicker { font: 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--vox); margin-bottom: 8px; }
+  .kicker b { color: var(--mint); font-weight: 500; }
+
+  .draft img { display: block; max-width: 100%; max-height: 400px; margin: 0 auto; border-radius: 10px;
+    background: repeating-conic-gradient(#1b1c1f 0 25%, #151618 0 50%) 50% / 18px 18px; animation: reveal .8s var(--ease) both; }
+  .draft .checks { font: 12px var(--mono); color: var(--muted); margin: 10px 0 0; padding: 0; list-style: none; }
+  .draft .checks li { margin: 3px 0; animation: rise .35s var(--ease) both; }
+  .draft .checks li::before { content: "› "; color: var(--jade); }
+  .draft .note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  .draft.done { opacity: .65; transition: opacity .3s; } .draft.done .actions { display: none; }
+
+  .job-top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .pct { font: 600 30px var(--mono); line-height: 1; color: var(--mint); font-variant-numeric: tabular-nums; }
+  .job-title { color: var(--muted); font-size: 13px; }
+  .elapsed { margin-left: auto; color: var(--muted); font: 12.5px var(--mono); }
+  .bar { height: 6px; background: var(--ink-2); border-radius: 99px; overflow: hidden; margin: 12px 0 8px; border: 1px solid var(--line); }
+  .bar > div { height: 100%; width: 0; border-radius: 99px; transition: width .7s var(--ease);
+    background: linear-gradient(90deg, var(--pine), var(--jade), var(--mint), var(--jade), var(--pine)); background-size: 200% 100%;
+    animation: sweep 2.4s linear infinite; }
+  .stage { font: 12px var(--mono); color: var(--muted); min-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings { font: 11.5px var(--mono); color: var(--vox); margin-top: 2px; }
+
+  .game { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; display: flex;
+    flex-direction: column; align-items: center; gap: 8px; }
+  .game-head { width: 100%; max-width: 340px; display: flex; justify-content: space-between; font: 12px var(--mono); color: var(--muted); }
+  .game canvas { width: 100%; max-width: 340px; aspect-ratio: 1; border-radius: 12px; background: var(--ink-2);
+    border: 1px solid var(--line-2); touch-action: none; outline: none; }
+  .game canvas:focus { border-color: var(--jade); }
+  .dpad { display: grid; grid-template-columns: repeat(3, 42px); gap: 6px; }
+  .dpad button { height: 38px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--panel);
+    color: var(--text); cursor: pointer; transition: background .15s, transform .1s; }
+  .dpad button:hover { background: var(--panel-2); } .dpad button:active { transform: scale(.94); }
+  .dpad .sp { visibility: hidden; }
+  .hint { font: 11.5px var(--mono); color: var(--vox); }
+  model-viewer { width: 100%; height: 400px; margin-top: 12px; border-radius: 12px; background: var(--ink-2);
+    border: 1px solid var(--line); --poster-color: transparent; animation: reveal .8s var(--ease) both; }
+
+  .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+  .btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line-2); border-radius: 10px;
+    padding: 8px 14px; color: var(--text); background: var(--panel); text-decoration: none; font-size: 13px; cursor: pointer;
+    transition: background .2s, border-color .2s, transform .15s, box-shadow .2s; }
+  .btn:hover { background: var(--panel-2); border-color: var(--line-3); transform: translateY(-1px); }
+  .btn:active { transform: translateY(0) scale(.98); }
+  .btn.primary { background: var(--mint); color: var(--ink); border-color: var(--mint); font-weight: 600; }
+  .btn.primary:hover { background: #c5eedc; box-shadow: 0 6px 20px -6px rgba(176, 228, 204, .55); }
+  .btn.ghost { background: transparent; }
+  .btn:disabled { opacity: .5; cursor: default; transform: none; }
+  .error { color: var(--danger); white-space: pre-wrap; font-size: 13.5px; margin-top: 10px; }
+
+  .push { font-size: 13.5px; }
+  .push .kv { display: grid; grid-template-columns: 76px 1fr; gap: 9px 12px; align-items: center; }
+  .push .k { font: 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--vox); }
+  .push ul { margin: 0; padding-left: 0; list-style: none; } .push li { margin: 2px 0; }
+  .push .warn { color: var(--warn); margin-top: 8px; }
+  .push.done { opacity: .65; } .push.done .actions { display: none; }
+  .push.done select, .push.done input { pointer-events: none; }
+
+  /* ---------- composer ---------- */
+  footer { padding: 0 16px 14px; }
+  .composer { max-width: 760px; margin: 0 auto; background: rgba(21, 22, 24, .9); backdrop-filter: blur(8px);
+    border: 1px solid var(--line-2); border-radius: 16px; padding: 8px 8px 8px 10px;
+    transition: border-color .25s, box-shadow .25s; }
+  .composer:focus-within { border-color: var(--jade); box-shadow: 0 0 0 4px rgba(64, 138, 113, .14); }
+  .composer.drag { border-style: dashed; border-color: var(--mint); }
+  .preview { position: relative; display: inline-block; margin: 4px 0 8px 4px; animation: pop .3s var(--ease); }
+  .preview img { height: 60px; width: 60px; object-fit: cover; border-radius: 10px; display: block; border: 1px solid var(--line-2); }
+  .preview button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%;
+    border: none; background: var(--text); color: var(--ink); cursor: pointer; font-size: 11px; line-height: 1; }
+  .row { display: flex; align-items: flex-end; gap: 8px; }
+  textarea { flex: 1; resize: none; border: none; outline: none; background: transparent; color: var(--text);
+    font: inherit; max-height: 200px; padding: 8px 4px; }
+  textarea::placeholder { color: var(--vox); }
+  .icon { flex: none; width: 36px; height: 36px; border-radius: 10px; border: none; cursor: pointer;
+    display: grid; place-items: center; background: transparent; color: var(--muted); transition: background .2s, color .2s, transform .15s; }
+  .icon:hover { background: var(--panel-2); color: var(--text); }
+  .send { background: var(--mint); color: var(--ink); }
+  .send:hover { background: #c5eedc; color: var(--ink); transform: translateY(-1px); }
+  .send:disabled { background: var(--panel-2); color: var(--vox); cursor: default; transform: none; }
+  .foot { text-align: center; font: 11px var(--mono); color: var(--vox); padding-top: 8px; }
+  .foot b { color: var(--jade); font-weight: 500; }
+
+  /* ---------- modals (settings, model picker) ---------- */
+  .modal { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .72); backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center; padding: 16px; }
+  .modal.open { display: flex; animation: fade .25s; }
+  .modal.closing { animation: fade .25s reverse forwards; }
+  .sheet { width: 100%; max-width: 460px; max-height: 92vh; overflow-y: auto; background: var(--panel);
+    border: 1px solid var(--line-2); border-radius: 18px; padding: 24px; box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .7);
+    animation: pop .4s var(--ease) both; }
+  .sheet h2 { margin: 0 0 4px; font-size: 21px; letter-spacing: -.01em; }
+  .sheet .sub { color: var(--muted); font-size: 13.5px; margin: 0 0 18px; }
+  .sheet .hero img { width: 52px; height: 52px; margin-bottom: 12px; }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+  .field label { font: 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--vox); }
+  .inp { background: var(--ink-2); border: 1px solid var(--line-2); border-radius: 10px; color: var(--text);
+    font: inherit; padding: 10px 12px; outline: none; width: 100%; transition: border-color .2s, box-shadow .2s; }
+  .inp:focus { border-color: var(--jade); box-shadow: 0 0 0 4px rgba(64, 138, 113, .15); }
+  select.inp { cursor: pointer; }
+  .gh { border: 1px solid var(--line-2); border-radius: 12px; padding: 14px; margin-bottom: 16px; background: var(--ink-2); }
+  .gh h3 { margin: 0 0 4px; font-size: 14.5px; } .gh h3 span { color: var(--vox); font-weight: 400; font-size: 12.5px; }
+  .gh p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  .code { font: 600 26px var(--mono); letter-spacing: 4px; text-align: center; color: var(--mint);
+    background: var(--panel); border: 1px dashed var(--jade); border-radius: 10px; padding: 10px; margin: 8px 0; animation: pop .35s var(--ease); }
+  .ok { color: var(--mint); font-weight: 600; }
+  .repos { list-style: none; margin: 8px 0; padding: 0; max-height: 140px; overflow-y: auto; font: 12.5px var(--mono); }
+  .repos li { padding: 3px 0; animation: rise .3s var(--ease) both; }
+  .row-end { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .modal .err { color: var(--danger); font-size: 13px; min-height: 18px; margin: -6px 0 10px; }
+
+  /* model picker */
+  .picker { max-width: 640px; }
+  .models { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 6px 0 14px; }
+  @media (max-width: 640px) { .models { grid-template-columns: 1fr; } }
+  .mcard { text-align: left; border: 1px solid var(--line-2); border-radius: 12px; padding: 14px; background: var(--ink-2);
+    color: var(--text); cursor: pointer; display: flex; flex-direction: column; gap: 6px; position: relative;
+    transition: border-color .2s, transform .2s var(--ease), background .2s, box-shadow .2s; animation: pop .45s var(--ease) both; }
+  .mcard:nth-child(2) { animation-delay: .06s; } .mcard:nth-child(3) { animation-delay: .12s; }
+  .mcard:hover { border-color: var(--line-3); transform: translateY(-3px); background: var(--panel-2);
+    box-shadow: 0 14px 30px -14px rgba(0, 0, 0, .8); }
+  .mcard.sel { border-color: var(--mint); background: var(--panel-2); }
+  .mcard.sel .viz i { background: linear-gradient(var(--jade), var(--pine)); }
+  .mcard .tag { font: 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mint);
+    border: 1px solid var(--line-2); background: rgba(255, 255, 255, .03); border-radius: 999px; padding: 2px 8px; align-self: flex-start; }
+  .mcard h4 { margin: 4px 0 0; font-size: 15px; } .mcard p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  .mcard .viz { height: 54px; display: flex; gap: 4px; align-items: flex-end; margin-bottom: 4px; }
+  .mcard .viz i { flex: 1; border-radius: 4px; background: linear-gradient(#3a3b40, var(--grey-bar)); opacity: .9;
+    transform-origin: bottom; animation: grow .6s var(--ease) both; }
+  @keyframes grow { from { transform: scaleY(.1); } }
+
+  /* ---------- first launch: a full page, two steps ---------- */
+  #setup.page { background: var(--ink); backdrop-filter: none; }
+  #setup.page::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(50% 45% at 50% 35%, rgba(255, 255, 255, .06), rgba(64, 138, 113, .04) 45%, transparent 70%); animation: fade 1s; }
+  #setup.page::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .7;
+    background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 44px 44px; mask-image: radial-gradient(55% 55% at 50% 40%, #000 20%, transparent 75%);
+    animation: gridmove 18s linear infinite; }
+  @keyframes gridmove { to { background-position: 44px 44px; } }
+  #setup.page .sheet { position: relative; z-index: 1; max-width: 480px; background: transparent; border: none; box-shadow: none;
+    text-align: center; overflow: visible; }
+  #setup.page .sheet .hero img { width: 88px; height: 88px; margin: 0 auto 18px; animation: bob 4s ease-in-out infinite;
+    filter: drop-shadow(0 14px 22px rgba(0, 0, 0, .7)); }
+  #setup.page h2 { font-size: 30px; } #setup.page h2 .agent-name { color: var(--mint); }
+  #setup.page .head > * { animation: rise .6s var(--ease) both; }
+  #setup.page .head > *:nth-child(2) { animation-delay: .1s; } #setup.page .head > *:nth-child(3) { animation-delay: .18s; }
+  #setup.page .head > *:nth-child(4) { animation-delay: .26s; }
+  .obsteps { display: none; justify-content: center; gap: 8px; margin: 0 0 22px; font: 10.5px var(--mono); letter-spacing: .1em;
+    text-transform: uppercase; color: var(--vox); }
+  #setup.page .obsteps { display: flex; }
+  .obsteps span { display: flex; align-items: center; gap: 8px; transition: color .3s; }
+  .obsteps span::before { content: ""; width: 26px; height: 2px; border-radius: 2px; background: var(--line-2); transition: background .4s; }
+  .obsteps span.on { color: var(--mint); } .obsteps span.on::before { background: var(--mint); }
+  #setup.page .field, #setup.page .gh { text-align: left; }
+  #setup.page .pane { display: none; } #setup.page .pane.on { display: block; animation: slidein .45s var(--ease) both; }
+  #setup.page .pane.back { animation-name: slideback; }
+  @keyframes slidein { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+  @keyframes slideback { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+  .pane-actions { display: none; } #setup.page .pane-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  #setup.page .settings-only { display: none; }
+  #setup.leaving .sheet { animation: pop .35s var(--ease) reverse forwards; }
+
+  /* ---------- profile fields (onboarding steps + Settings) ---------- */
+  .field label i { color: var(--mint); font-style: normal; }
+  .field label .opt { text-transform: none; letter-spacing: 0; color: var(--vox); opacity: .8; margin-left: 4px; }
+  .ferr { color: var(--danger); font-size: 12.5px; min-height: 0; }
+  .ferr:empty { display: none; }
+  .inp.bad { border-color: var(--danger); box-shadow: 0 0 0 4px rgba(240, 138, 126, .12); }
+  .sec-title { font: 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--mint); margin: 4px 0 12px; }
+  #setup:not(.page) #pane2 { margin-top: 6px; }
+  .saved-note { margin-right: auto; align-self: center; font-size: 12.5px; color: var(--mint); }
+  /* sidebar: who is signed in, opens the profile */
+  .me { display: flex; align-items: center; gap: 10px; margin: 0 10px 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent;
+    background: none; color: var(--text); cursor: pointer; text-align: left; transition: background .2s, border-color .2s; }
+  .me:hover { background: var(--panel); border-color: var(--line-2); }
+  .me .av { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 650; font-size: 12.5px;
+    background: var(--pine); color: var(--mint); }
+  .me .who2 { min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+  .me .who2 b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .me .who2 span { font: 11px var(--mono); color: var(--vox); }
+  .me.todo .who2 span { color: var(--warn); }
+  /* "not saved" + retry under a reply */
+  .unsaved { display: block; margin-top: 6px; font: 11.5px var(--mono); color: var(--warn); white-space: normal; }
+  .retry-row { margin-top: 10px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+<aside id="sidebar">
+  <div class="logo">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7z"/><path d="M3.5 7 12 11.5 20.5 7M12 11.5v10"/></svg>
+    3D Mania
+  </div>
+  <div class="side-top">
+    <button class="side-btn" id="newChat">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      New chat</button>
+  </div>
+  <div class="side-label">Chats</div>
+  <div class="chat-list" id="chatList"></div>
+  <button class="me" id="meBtn" title="Your profile · click to edit"><span class="av" id="meAv">?</span>
+    <span class="who2"><b id="meName">Profile</b><span id="meSub">Edit profile</span></span></button>
+  <div class="side-foot" id="dbState">History: checking…</div>
+</aside>
+<div class="scrim" id="scrim"></div>
+
+<!-- first launch (full page, two steps) and Settings (dialog): same content -->
+<div class="modal" id="setup" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+  <div class="sheet">
+    <div class="head">
+      <div class="hero"><img src="/static/vox.png" alt=""></div>
+      <div class="kicker" id="setupKicker">First launch</div>
+      <h2 id="setupTitle">Hi, I'm <span class="agent-name">Vox</span></h2>
+      <p class="sub" id="setupSub">Your 3D-making agent. Two quick things and we're ready.</p>
+    </div>
+    <div class="obsteps"><span id="ob1" class="on">01 You</span><span id="ob2">02 GitHub</span></div>
+    <div class="settings-only sec-title">Profile</div>
+    <section class="pane on" id="pane1" data-fields="name">
+      <div class="field">
+        <label for="f-name">What should Vox call you? <i>*</i></label>
+        <input class="inp" id="f-name" data-f="name" maxlength="60" placeholder="Your name" autocomplete="name">
+        <div class="ferr" data-e="name"></div>
+      </div>
+      <div class="pane-actions"><button class="btn primary" data-next>Continue →</button></div>
+    </section>
+    <section class="pane" id="pane2">
+      <div class="gh" id="ghBox"></div>
+      <div class="pane-actions"><button class="btn ghost" data-back>← Back</button><button class="btn primary" id="obSave">Start using 3D Mania</button></div>
+    </section>
+    <div class="err" id="setupErr"></div>
+    <div class="row-end settings-only">
+      <span class="saved-note" id="savedNote"></span>
+      <button class="btn ghost" id="setupClose">Close</button>
+      <button class="btn primary" id="setupDone">Save changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- model picker: shown after the first message of a new chat -->
+<div class="modal" id="picker" role="dialog" aria-modal="true" aria-labelledby="pickTitle">
+  <div class="sheet picker">
+    <div class="kicker">3D model · <b>this chat</b></div>
+    <h2 id="pickTitle">How should Vox build it?</h2>
+    <p class="sub">Fast is the default. Pick another any time.</p>
+    <div class="models" id="models"></div>
+    <div class="row-end"><button class="btn ghost" id="pickClose" hidden>Cancel</button></div>
+  </div>
+</div>
+
+<div class="app">
+<header>
+  <button class="menu" id="menu" title="Toggle sidebar" aria-label="Toggle sidebar">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+  <button class="model-badge hint" id="modelBadge" title="Using Fast by default · click to change"><span class="k">Model</span><span id="modelName">Fast</span><span class="def" id="modelDef">default</span></button>
+  <div class="status">
+    <span id="st-comfy"><span class="dot"></span><span class="lbl">ComfyUI</span></span>
+    <span id="st-llm"><span class="dot"></span><span class="lbl">AI chat</span></span>
+    <span id="st-img"><span class="dot"></span><span class="lbl">Images</span></span>
+    <span id="st-gh" title="GitHub"><span class="dot"></span><span class="lbl">GitHub</span></span>
+  </div>
+  <button class="menu" id="settingsBtn" title="Settings" aria-label="Settings">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></button>
+</header>
+
+<main id="scroller">
+  <div class="empty" id="empty">
+    <div class="hero"><img src="/static/vox.png" alt="Vox"></div>
+    <h1>Hi<span id="hiName"></span>, I'm <span class="agent-name">Vox</span></h1>
+    <p>Describe something or attach a picture. I'll draw it, check it, you approve it, then I build the 3D model.</p>
+    <div class="chips">
+      <button class="chip" data-t="Make me a cartoon treasure chest">A cartoon treasure chest</button>
+      <button class="chip" data-t="A low-poly robot companion for a mobile game">Low-poly robot companion</button>
+      <button class="chip" data-t="A stylized oak tree for a game level">Stylized oak tree</button>
+      <button class="chip" data-t="What can you do?">What can you do?</button>
+    </div>
+  </div>
+  <div class="thread" id="thread"></div>
+</main>
+
+<footer>
+  <div class="composer" id="composer">
+    <div id="previewWrap"></div>
+    <div class="row">
+      <button class="icon" id="attach" title="Attach image" aria-label="Attach image">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      <input type="file" id="file" accept="image/*" hidden>
+      <textarea id="input" rows="1" placeholder="Message Vox"></textarea>
+      <button class="icon send" id="send" title="Send" aria-label="Send" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    </div>
+  </div>
+  <div class="foot">Runs on your own <b>GPU</b> via ComfyUI · Play snake while you wait</div>
+</footer>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const thread = $('#thread'), scroller = $('#scroller'), input = $('#input'), sendBtn = $('#send');
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now());
+let sessionId = location.hash.slice(1) || newId();
+let pendingFile = null, busy = false, activeGame = null, AGENT = 'Vox', MODELS = [];
+
+/* ---------- sidebar / history ---------- */
+const sidebar = $('#sidebar');
+if (innerWidth <= 800) sidebar.classList.add('closed');
+$('#menu').onclick = () => sidebar.classList.toggle('closed');
+$('#scrim').onclick = () => sidebar.classList.add('closed');
+$('#newChat').onclick = () => { location.hash = ''; openChat(newId(), true); };
+
+async function loadChats() {
+  let list = [];
+  try { list = await (await fetch('/api/chats')).json(); } catch {}
+  const el = $('#chatList');
+  el.innerHTML = list.length ? '' : '<div class="side-empty">No chats yet</div>';
+  for (const c of list) {
+    const row = document.createElement('div');
+    row.className = 'chat-item' + (c.id === sessionId ? ' active' : '');
+    row.innerHTML = `<a href="#${c.id}" title="${esc(c.title)}">${esc(c.title)}</a><button class="del" title="Delete">🗑</button>`;
+    row.querySelector('a').onclick = e => { e.preventDefault(); openChat(c.id); };
+    row.querySelector('.del').onclick = async () => {
+      if (!confirm('Delete this chat and its generation records? (the .glb files stay on disk)')) return;
+      await fetch('/api/chats/' + c.id, { method: 'DELETE' });
+      if (c.id === sessionId) openChat(newId(), true); else loadChats();
+    };
+    el.append(row);
+  }
+}
+
+async function openChat(id, fresh = false) {
+  if (activeGame) { activeGame.destroy(); activeGame = null; }
+  sessionId = id;
+  if (!fresh) history.replaceState(null, '', '#' + id); else history.replaceState(null, '', location.pathname);
+  thread.innerHTML = ''; $('#empty').style.display = ''; updateBadge();
+  if (innerWidth <= 800) sidebar.classList.add('closed');
+  if (!fresh) {
+    try {
+      const r = await fetch('/api/chats/' + id);
+      if (r.ok) {
+        const c = await r.json();
+        for (const m of c.messages) {
+          if (m.role === 'user') addUser(m.text, null, m.image_url);
+          else {
+            const b = addBot(md(m.text || ''));
+            if (m.draft_id && m.image_url) renderDraft(b, { id: m.draft_id, url: m.image_url, checks: m.checks }, c.pending_draft === m.draft_id);
+            if (m.job_id) renderJob(b, m.job_id);
+            if (m.push) renderPush(b, m.push, c.pending_push === m.push.id);
+            renderSuggestions(b, m.suggestions);
+            if (m.retry) renderRetry(b, m.retry, c.pending_retry && m === c.messages[c.messages.length - 1]);
+          }
+        }
+      }
+    } catch {}
+  }
+  loadChats(); input.focus();
+}
+
+async function renderJob(container, jobId) {
+  let j;
+  try { j = await (await fetch('/api/jobs/' + jobId)).json(); } catch { return; }
+  if (j.status === 'queued' || j.status === 'running') return startJob(container, j);
+  const card = makeCard(container, j);
+  if (j.status === 'done') finishJob(card, j, 0, j.duration_sec || 0);
+  else failJob(card, j);
+}
+
+/* ---------- status ---------- */
+let COMFY_OK = false, DB_MSG = '';
+async function loadStatus() {
+  try {
+    const s = await (await fetch('/api/status')).json();
+    if (!MODELS.length) { MODELS = s.models; updateBadge(); }
+    $('#st-comfy .dot').className = 'dot ' + (s.comfy ? 'ok' : 'bad');
+    COMFY_OK = s.comfy;
+    const ci = s.comfy_info || {};
+    $('#st-comfy').title = s.comfy ? `ComfyUI connected at ${s.comfy_url}` + (ci.autodetected ? ` (found automatically; COMFY_URL says ${ci.configured_url})` : '')
+      : (ci.message || 'ComfyUI not running at ' + s.comfy_url);
+    $('#st-llm .dot').className = 'dot ' + (s.llm ? 'ok' : 'warn');
+    $('#st-llm').title = s.llm ? 'AI chat ready' : 'No API key: simple mode';
+    $('#st-img .dot').className = 'dot ' + (s.imagegen ? 'ok' : 'warn');
+    $('#st-img').title = s.imagegen ? 'Can draw images from text (OpenAI)' : 'No OPENAI_API_KEY: attach your own images';
+    if (s.agent && s.agent !== AGENT) {
+      AGENT = s.agent; document.querySelectorAll('.agent-name').forEach(e => e.textContent = AGENT);
+      input.placeholder = 'Message ' + AGENT;
+    }
+    DB_MSG = s.db_info?.message || '';
+    $('#dbState').textContent = s.db ? 'History saved in MongoDB' : 'MongoDB offline · chats not saved';
+    $('#dbState').title = DB_MSG + (s.db_info?.error ? ' (' + s.db_info.error + ')' : '');
+    $('#dbState').classList.toggle('off', !s.db);
+  } catch (e) {}
+}
+loadStatus(); setInterval(loadStatus, 15000);
+
+/* ---------- composer ---------- */
+function refreshSend() { sendBtn.disabled = busy || (!input.value.trim() && !pendingFile); }
+input.addEventListener('input', () => {
+  input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 200) + 'px'; refreshSend();
+});
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!sendBtn.disabled) send(); }
+});
+sendBtn.onclick = () => send();
+$('#attach').onclick = () => $('#file').click();
+$('#file').onchange = e => { if (e.target.files[0]) setFile(e.target.files[0]); e.target.value = ''; };
+document.querySelectorAll('.chip').forEach(c => c.onclick = () => { input.value = c.dataset.t; refreshSend(); send(); });
+
+function setFile(f) {
+  if (!f || !f.type.startsWith('image/')) return;
+  pendingFile = f;
+  const url = URL.createObjectURL(f);
+  $('#previewWrap').innerHTML = `<div class="preview"><img src="${url}"><button title="Remove">✕</button></div>`;
+  $('#previewWrap button').onclick = () => { pendingFile = null; $('#previewWrap').innerHTML = ''; refreshSend(); };
+  refreshSend(); input.focus();
+}
+const composer = $('#composer');
+['dragover', 'dragenter'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); composer.classList.add('drag'); }));
+['dragleave', 'drop'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); composer.classList.remove('drag'); }));
+document.addEventListener('drop', e => setFile(e.dataTransfer.files[0]));
+document.addEventListener('paste', e => {
+  const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+  if (item) setFile(item.getAsFile());
+});
+
+/* ---------- messages ---------- */
+function esc(s) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function md(s) {
+  return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/(https:\/\/github\.com\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+}
+function scrollDown() { scroller.scrollTop = scroller.scrollHeight; }
+
+function addUser(text, file, imageUrl) {
+  $('#empty').style.display = 'none';
+  const el = document.createElement('div'); el.className = 'msg user';
+  const st = document.createElement('div'); st.className = 'stack';
+  if (file || imageUrl) {
+    const i = new Image(); i.className = 'img'; i.src = file ? URL.createObjectURL(file) : imageUrl;
+    i.onload = scrollDown; st.append(i);
+  }
+  if (text) { const b = document.createElement('div'); b.className = 'bubble'; b.textContent = text; st.append(b); }
+  el.append(st); thread.append(el); scrollDown();
+}
+function addBot(html) {
+  $('#empty').style.display = 'none';
+  const el = document.createElement('div'); el.className = 'msg bot';
+  el.innerHTML = `<div class="avatar"><img src="/static/vox.png" alt=""></div><div class="content"><div class="who agent-name">${esc(AGENT)}</div><div class="body">${html}</div></div>`;
+  thread.append(el); scrollDown(); return el.querySelector('.body');
+}
+
+async function send(action = '', label = '', extra = {}) {
+  if (busy) return;
+  const text = action ? label : input.value.trim(), file = action ? null : pendingFile;
+  if (!text && !file) return;
+  addUser(text, file);
+  if (!action) { input.value = ''; input.style.height = 'auto'; pendingFile = null; $('#previewWrap').innerHTML = ''; }
+  busy = true; refreshSend();
+  const bot = addBot('<span class="typing"><span></span><span></span><span></span></span>');
+  const slow = setTimeout(() => bot.insertAdjacentHTML('beforeend',
+    '<span class="slow">Drawing and checking the image can take a minute or two…</span>'), 5000);
+  const fd = new FormData();
+  fd.append('session_id', sessionId); fd.append('text', text); fd.append('model', chatModel() || 'fast');
+  if (action) fd.append('action', action);
+  for (const [k, v] of Object.entries(extra)) if (v) fd.append(k, v);
+  if (file) fd.append('image', file, file.name || 'image.png');
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', body: fd });
+    const d = await r.json();
+    if (r.status === 428) { openSetup(false); throw new Error(d.detail); }
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    clearTimeout(slow);
+    bot.innerHTML = md(d.reply || '');
+    if (d.draft) renderDraft(bot, d.draft, true);
+    if (d.push) renderPush(bot, d.push, true);
+    renderSuggestions(bot, d.suggestions);
+    renderRetry(bot, d.retry, true);
+    if (d.job) { closeDrafts(); closeRetries(); startJob(bot, d.job); }
+    if (d.saved === false) noteUnsaved(bot);
+    if (location.hash.slice(1) !== sessionId) history.replaceState(null, '', '#' + sessionId);
+  } catch (e) {
+    clearTimeout(slow);
+    bot.innerHTML = `<div class="error">Something went wrong: ${esc(String(e.message || e))}</div>`;
+  }
+  input.placeholder = 'Message ' + AGENT;
+  busy = false; refreshSend(); scrollDown(); loadChats();
+}
+
+/* ---------- retry: build again from the image the user already approved ---------- */
+function closeRetries() { document.querySelectorAll('.retry-row').forEach(r => r.remove()); }
+function renderRetry(container, retry, live) {
+  if (!retry || !live) return;
+  closeRetries();
+  const row = document.createElement('div'); row.className = 'actions retry-row';
+  const b = document.createElement('button'); b.className = 'btn primary'; b.textContent = retry.label || '↻ Retry';
+  b.onclick = () => { if (busy) return; row.remove(); send(retry.action, b.textContent, { job_id: retry.job_id }); };
+  const chk = document.createElement('button'); chk.className = 'btn ghost'; chk.textContent = 'Check ComfyUI';
+  chk.onclick = async () => { chk.disabled = true; await loadStatus(); chk.disabled = false;
+    chk.textContent = COMFY_OK ? '● ComfyUI is running' : '● Still not running'; };
+  row.append(b, chk); container.append(row); scrollDown();
+}
+let warnedUnsaved = {};
+function noteUnsaved(container) {
+  if (warnedUnsaved[sessionId]) return;
+  warnedUnsaved[sessionId] = true;
+  container.insertAdjacentHTML('beforeend', `<span class="unsaved" title="${esc(DB_MSG)}">⚠ Not saved: MongoDB is offline, this chat will be gone after a restart.</span>`);
+}
+
+/* ---------- suggestion chips under a reply ---------- */
+function renderSuggestions(container, list) {
+  if (!list || !list.length) return;
+  const el = document.createElement('div'); el.className = 'sugs';
+  for (const t of list) {
+    const b = document.createElement('button'); b.className = 'chip'; b.textContent = t;
+    b.onclick = () => { if (busy) return; input.value = t; refreshSend(); send(); };
+    el.append(b);
+  }
+  container.append(el); scrollDown();
+}
+
+/* ---------- draft image: human in the loop ---------- */
+function closeDrafts() {  // only the newest draft can be approved
+  document.querySelectorAll('.draft:not(.done)').forEach(d => {
+    d.classList.add('done'); d.querySelector('.note').textContent = 'Earlier draft';
+  });
+}
+function renderDraft(container, draft, pending) {
+  if (pending) closeDrafts();
+  const el = document.createElement('div'); el.className = 'draft' + (pending ? '' : ' done');
+  el.innerHTML = `
+    <img src="${esc(draft.url)}" alt="Draft image for the 3D model">
+    ${draft.checks?.length ? `<ul class="checks" title="The AI checked its own drawing before showing it">
+      ${draft.checks.map(c => `<li>🔍 ${esc(c)}</li>`).join('')}</ul>` : ''}
+    <div class="note">${pending ? 'Nothing goes to 3D until you approve this image.' : 'Earlier draft'}</div>
+    <div class="actions">
+      <button class="btn primary" data-a="approve">✅ Use this → 3D</button>
+      <button class="btn" data-a="regenerate">🔄 Regenerate</button>
+      <button class="btn" data-a="change">✏️ Change something</button>
+    </div>`;
+  el.querySelector('img').onload = scrollDown;
+  el.querySelectorAll('.actions button').forEach(b => b.onclick = () => {
+    if (b.dataset.a === 'change') {
+      input.placeholder = 'Describe what to change, e.g. "make it red"'; input.focus(); return;
+    }
+    if (busy) return;
+    send(b.dataset.a, b.dataset.a === 'approve' ? '✅ Use this image' : '🔄 Regenerate');
+  });
+  container.append(el); scrollDown();
+}
+
+/* ---------- job card + progress polling ---------- */
+function fmt(sec) { sec = Math.max(0, Math.floor(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; }
+
+function makeCard(container, job) {
+  const card = document.createElement('div'); card.className = 'job';
+  const settings = Object.entries(job.settings || {}).map(([k, v]) => `${k.replace('_', ' ')}: ${v}`).join(' · ');
+  card.innerHTML = `
+    <div class="job-top"><span class="pct">0%</span><span class="job-title">Generating · ${esc(job.model || '')}</span>
+      <span class="elapsed">0:00</span></div>
+    <div class="bar"><div></div></div>
+    <div class="stage">Waiting for the GPU…</div>
+    <div class="settings">${esc(settings)}</div>
+    <div class="game"></div>`;
+  container.append(card); scrollDown();
+  return card;
+}
+
+function failJob(card, j) {
+  card.querySelector('.bar').style.display = 'none';
+  card.querySelector('.pct').textContent = 'Failed';
+  card.querySelector('.elapsed').textContent = '';
+  card.querySelector('.stage').textContent = '';
+  card.querySelector('.game')?.remove();
+  card.insertAdjacentHTML('beforeend', `<div class="error">${esc(j.error || 'Unknown error')}</div>`);
+  if (j.retried_by) return;  // already retried further down the chat
+  card.insertAdjacentHTML('beforeend', `<div class="actions"><button class="btn primary" data-retry>↻ Retry (same image)</button></div>`);
+  card.querySelector('[data-retry]').onclick = () => {
+    if (busy) return; card.querySelector('.actions').remove();
+    send('retry', '↻ Retry 3D build', { job_id: j.id });
+  };
+}
+
+function startJob(container, job) {
+  const card = makeCard(container, job);
+  if (activeGame) activeGame.destroy();
+  const game = activeGame = new Snake(card.querySelector('.game'));
+  const myChat = sessionId;
+  const t0 = Date.now() - (job.started ? Math.max(0, Date.now() / 1000 - job.started) * 1000 : 0);
+  const timer = setInterval(() => card.querySelector('.elapsed').textContent = fmt((Date.now() - t0) / 1000), 1000);
+
+  const poll = setInterval(async () => {
+    if (!card.isConnected || sessionId !== myChat) { clearInterval(poll); clearInterval(timer); return; } // chat switched
+    let j;
+    try { j = await (await fetch('/api/jobs/' + job.id)).json(); } catch { return; }
+    card.querySelector('.pct').textContent = j.percent + '%';
+    card.querySelector('.bar > div').style.width = j.percent + '%';
+    card.querySelector('.stage').textContent = j.label || '';
+    if (j.status === 'done' || j.status === 'error') {
+      clearInterval(poll); clearInterval(timer);
+      const score = game.best;
+      game.destroy(); if (activeGame === game) activeGame = null;
+      if (j.status === 'done') finishJob(card, j, score, (Date.now() - t0) / 1000);
+      else failJob(card, j);
+      scrollDown();
+    }
+  }, 1000);
+}
+
+function finishJob(card, j, score, secs) {
+  card.querySelector('.game')?.remove();
+  card.querySelector('.elapsed').textContent = fmt(secs);
+  card.querySelector('.pct').textContent = '✓ Done';
+  card.querySelector('.job-title').textContent = j.model;
+  card.querySelector('.bar').style.display = 'none';
+  card.querySelector('.stage').textContent = `Finished in ${fmt(secs)}` + (score ? ` · your snake best: ${score} 🐍` : '');
+  const name = j.mesh_url.split('/').pop();
+  card.insertAdjacentHTML('beforeend', `
+    <model-viewer src="${j.mesh_url}" camera-controls auto-rotate shadow-intensity="1" exposure="1.1"
+      environment-image="neutral" alt="Generated 3D model"></model-viewer>
+    <div class="actions">
+      <a class="btn primary" href="${j.mesh_url}" download="${esc(name)}">⬇ Download .glb</a>
+      <button class="btn" data-t="Try again with a different seed">↻ Try again</button>
+      <button class="btn" data-t="Make it low poly for a game">Low poly</button>
+      ${PROFILE.github_connected ? '<button class="btn" data-a="prepare_push">⬆ Push to GitHub</button>' : ''}
+    </div>`);
+  card.querySelectorAll('.actions button').forEach(b => b.onclick = () => {
+    if (busy) return;
+    if (b.dataset.a) return send(b.dataset.a, '⬆ Push to GitHub');
+    input.value = b.dataset.t; refreshSend(); send();
+  });
+}
+
+/* ---------- snake (auto-starts while generating) ---------- */
+class Snake {
+  constructor(root) {
+    this.N = 18; this.best = 0;
+    try { this.record = +localStorage.getItem('snake-record') || 0; } catch { this.record = 0; }
+    root.innerHTML = `
+      <div class="game-head"><span>🐍 Snake · score <b class="sc">0</b></span><span>record <b class="rec">${this.record}</b></span></div>
+      <canvas width="360" height="360" tabindex="0"></canvas>
+      <div class="dpad"><span class="sp"></span><button data-d="up">▲</button><span class="sp"></span>
+        <button data-d="left">◀</button><button data-d="down">▼</button><button data-d="right">▶</button></div>
+      <div class="hint">Arrow keys / WASD / swipe · Space to restart</div>`;
+    this.root = root; this.cv = root.querySelector('canvas'); this.ctx = this.cv.getContext('2d');
+    this.dirs = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+    this.onKey = e => {
+      if (document.activeElement === input && input.value) return; // don't steal keys while typing
+      const k = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right' }[e.key];
+      if (k) { e.preventDefault(); this.turn(k); }
+      else if (e.key === ' ' && this.dead && document.activeElement !== input) { e.preventDefault(); this.reset(); }
+    };
+    document.addEventListener('keydown', this.onKey);
+    root.querySelectorAll('.dpad button').forEach(b => b.onclick = () => this.turn(b.dataset.d));
+    let sx, sy;
+    this.cv.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+    this.cv.addEventListener('touchend', e => {
+      const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) { if (this.dead) this.reset(); return; }
+      this.turn(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+    });
+    this.cv.addEventListener('click', () => { if (this.dead) this.reset(); });
+    input.blur(); this.setAuto(true); this.reset();
+    this.loop = setInterval(() => this.step(), 120);
+  }
+  reset() {
+    const m = Math.floor(this.N / 2);
+    this.snake = [[m, m], [m - 1, m], [m - 2, m]]; this.dir = [1, 0]; this.queue = [];
+    this.score = 0; this.dead = false; this.deadTicks = 0; this.placeFood(); this.updateScore(); this.draw();
+  }
+  setAuto(on) {
+    this.auto = on;
+    this.root.querySelector('.hint').textContent = on
+      ? '🤖 Autopilot is playing · press an arrow key / WASD / swipe to take control'
+      : 'Arrow keys / WASD / swipe · Space to restart';
+  }
+  autoMove() {
+    // simple bot: pick the safe move that gets closest to the food, prefer more free space
+    const [hx, hy] = this.snake[0], body = new Set(this.snake.slice(0, -1).map(p => p + ''));
+    const free = (x, y) => x >= 0 && y >= 0 && x < this.N && y < this.N && !body.has([x, y] + '');
+    let best = null, bestScore = -Infinity;
+    for (const d of Object.values(this.dirs)) {
+      if (d[0] === -this.dir[0] && d[1] === -this.dir[1]) continue;
+      const x = hx + d[0], y = hy + d[1];
+      if (!free(x, y)) continue;
+      const space = Object.values(this.dirs).filter(e => free(x + e[0], y + e[1])).length;
+      const s = -(Math.abs(x - this.food[0]) + Math.abs(y - this.food[1])) + space * 2 + Math.random() * 0.5;
+      if (s > bestScore) { bestScore = s; best = d; }
+    }
+    if (best) this.dir = best;
+  }
+  turn(k) {
+    if (this.auto) { this.setAuto(false); this.queue = []; }
+    if (this.dead) { this.reset(); }
+    const d = this.dirs[k], last = this.queue.length ? this.queue[this.queue.length - 1] : this.dir;
+    if (d[0] === -last[0] && d[1] === -last[1]) return;
+    if (this.queue.length < 3) this.queue.push(d);
+  }
+  placeFood() {
+    do { this.food = [Math.floor(Math.random() * this.N), Math.floor(Math.random() * this.N)]; }
+    while (this.snake.some(p => p[0] === this.food[0] && p[1] === this.food[1]));
+  }
+  updateScore() {
+    this.root.querySelector('.sc').textContent = this.score;
+    if (this.auto) return; // autopilot points don't count
+    this.best = Math.max(this.best, this.score);
+    if (this.score > this.record) {
+      this.record = this.score; this.root.querySelector('.rec').textContent = this.record;
+      try { localStorage.setItem('snake-record', this.record); } catch {}
+    }
+  }
+  step() {
+    if (this.dead) {
+      if (this.auto && ++this.deadTicks > 12) this.reset(); // autopilot restarts by itself
+      return;
+    }
+    if (this.auto) this.autoMove();
+    else if (this.queue.length) this.dir = this.queue.shift();
+    const h = [this.snake[0][0] + this.dir[0], this.snake[0][1] + this.dir[1]];
+    if (h[0] < 0 || h[1] < 0 || h[0] >= this.N || h[1] >= this.N || this.snake.some(p => p[0] === h[0] && p[1] === h[1])) {
+      this.dead = true; this.draw(); return;
+    }
+    this.snake.unshift(h);
+    if (h[0] === this.food[0] && h[1] === this.food[1]) { this.score++; this.updateScore(); this.placeFood(); }
+    else this.snake.pop();
+    this.draw();
+  }
+  draw() {
+    const c = this.ctx, s = this.cv.width / this.N;
+    c.fillStyle = '#0f1011'; c.fillRect(0, 0, this.cv.width, this.cv.height);
+    c.fillStyle = '#141517';
+    for (let x = 0; x < this.N; x++) for (let y = 0; y < this.N; y++) if ((x + y) % 2) c.fillRect(x * s, y * s, s, s);
+    c.fillStyle = '#e8e4ec'; c.beginPath();
+    c.arc(this.food[0] * s + s / 2, this.food[1] * s + s / 2, s * 0.38, 0, Math.PI * 2); c.fill();
+    this.snake.forEach((p, i) => {
+      c.fillStyle = i === 0 ? '#b0e4cc' : (i % 2 ? '#7f7d81' : '#6f6d71');
+      const r = i === 0 ? 2 : 3; c.beginPath();
+      c.roundRect ? c.roundRect(p[0] * s + r, p[1] * s + r, s - 2 * r, s - 2 * r, 4) : c.rect(p[0] * s + r, p[1] * s + r, s - 2 * r, s - 2 * r);
+      c.fill();
+    });
+    if (this.dead) {
+      c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(0, 0, this.cv.width, this.cv.height);
+      c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = '600 22px system-ui';
+      c.fillText('Game over · ' + this.score, this.cv.width / 2, this.cv.height / 2 - 6);
+      c.font = '14px system-ui'; c.fillStyle = '#bbb';
+      c.fillText('Space / tap to play again', this.cv.width / 2, this.cv.height / 2 + 20);
+    }
+  }
+  destroy() { clearInterval(this.loop); document.removeEventListener('keydown', this.onKey); this.root.remove(); }
+}
+
+/* ---------- one model per chat, chosen in a popup after the first message ---------- */
+const MODEL_INFO = {
+  fast: { tag: 'Quickest', name: 'Fast', bars: [3, 5, 4] },
+  standard: { tag: 'Best default', name: 'Standard', bars: [5, 8, 6, 7] },
+  high: { tag: 'Needs 4 views', name: 'High detail', bars: [6, 9, 7, 10, 8] },
+};
+const chatModels = {};
+function chatModel(id = sessionId) {
+  if (chatModels[id]) return chatModels[id];
+  try { return localStorage.getItem('model:' + id) || ''; } catch { return ''; }
+}
+function setChatModel(k, id = sessionId) {
+  chatModels[id] = k;
+  try { localStorage.setItem('model:' + id, k); } catch {}
+  updateBadge();
+}
+function updateBadge() {  // Fast is the default; the badge glows softly until the user has looked at the options
+  const k = chatModel(), b = $('#modelBadge');
+  b.classList.toggle('hint', !k); $('#modelDef').hidden = !!k;
+  $('#modelName').textContent = MODEL_INFO[k || 'fast']?.name || k;
+  b.title = k ? '3D model for this chat · click to change' : 'Using Fast by default · click to change';
+}
+function pickModel(cancellable) {
+  return new Promise(resolve => {
+    const box = $('#models'), cur = chatModel() || 'fast';
+    box.innerHTML = (MODELS.length ? MODELS : Object.keys(MODEL_INFO).map(key => ({ key, about: '' }))).map(m => {
+      const i = MODEL_INFO[m.key] || { tag: '', name: m.label, bars: [5] };
+      return `<button class="mcard ${m.key === cur ? 'sel' : ''}" data-k="${esc(m.key)}">
+        <div class="viz">${i.bars.map((h, n) => `<i style="height:${h * 10}%;animation-delay:${n * 60}ms"></i>`).join('')}</div>
+        <span class="tag">${esc(i.tag)}</span><h4>${esc(i.name)}</h4><p>${esc(m.short || '')}</p></button>`;
+    }).join('');
+    const close = k => { closeModal($('#picker')); if (k) setChatModel(k); resolve(k); };
+    box.querySelectorAll('.mcard').forEach(b => b.onclick = () => close(b.dataset.k));
+    $('#pickClose').hidden = !cancellable; $('#pickClose').onclick = () => close('');
+    $('#picker').classList.add('open');
+    setTimeout(() => box.querySelector('.mcard.sel, .mcard')?.focus(), 60);
+  });
+}
+function closeModal(el) {
+  el.classList.add('closing');
+  setTimeout(() => el.classList.remove('open', 'closing'), 230);
+}
+$('#modelBadge').onclick = () => { if (!busy) pickModel(true); };
+
+/* ---------- push card: nothing goes to GitHub until ✅ Push ---------- */
+const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+function closePushes() { document.querySelectorAll('.push:not(.done)').forEach(p => p.classList.add('done')); }
+async function renderPush(container, p, pending) {
+  if (pending) closePushes();
+  const el = document.createElement('div'); el.className = 'push' + (pending ? '' : ' done');
+  el.innerHTML = `
+    <div class="kv">
+      <span class="k">Repo</span><select class="inp repo"><option>${esc(p.repo)}</option></select>
+      <span class="k">Branch</span><span><code>${esc(p.branch)}</code> → pull request</span>
+      <span class="k">Files</span><ul>${p.files.map(f => `<li><code>${esc(f.path)}</code> (${kb(f.size)})</li>`).join('')}</ul>
+      <span class="k">Message</span><input class="inp msg" maxlength="120" value="${esc(p.message)}">
+    </div>
+    ${p.warning ? `<div class="warn">⚠️ ${esc(p.warning)}</div>` : ''}
+    <div class="actions">
+      <button class="btn primary" data-a="push">✅ Push</button>
+      <button class="btn" data-a="cancel">✕ Cancel</button>
+    </div>`;
+  container.append(el); scrollDown();
+  if (!pending) return;
+  try {  // fill the repo list with the repos the user allowed
+    const r = await (await fetch('/api/github/repos')).json();
+    const sel = el.querySelector('.repo');
+    if (r.repos?.length) sel.innerHTML = r.repos.map(x =>
+      `<option ${x.full_name === p.repo ? 'selected' : ''}>${esc(x.full_name)}</option>`).join('');
+  } catch {}
+  el.querySelectorAll('.actions button').forEach(b => b.onclick = async () => {
+    if (busy) return;
+    const cancel = b.dataset.a === 'cancel', repo = el.querySelector('.repo').value;
+    addUser(cancel ? '✕ Cancel push' : `✅ Push to ${repo}`);
+    busy = true; refreshSend(); el.querySelectorAll('button').forEach(x => x.disabled = true);
+    const bot = addBot('<span class="typing"><span></span><span></span><span></span></span>');
+    try {
+      const r = await fetch('/api/github/push', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionId, push_id: p.id, repo, message: el.querySelector('.msg').value, cancel }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || r.statusText);
+      bot.innerHTML = md(d.reply || '');
+      if (cancel || !d.reply.startsWith('⚠️')) el.classList.add('done');  // a failed push can be retried
+    } catch (e) { bot.innerHTML = `<div class="error">${esc(String(e.message || e))}</div>`; el.classList.add('done'); }
+    el.querySelectorAll('button').forEach(x => x.disabled = false);
+    busy = false; refreshSend(); scrollDown();
+  });
+}
+
+/* ---------- profile: first-launch onboarding (full page, 2 steps: name, GitHub) + Settings (dialog) ---------- */
+let PROFILE = { name: '', setup_done: false, complete: false, missing: [], github_connected: false };
+let PROFILE_ERR = '';  // profile couldn't be read: don't mistake the user for a new one
+const setupEl = $('#setup');
+const STEPS = 2;
+let step = 1;
+const isPage = () => setupEl.classList.contains('page');
+
+async function loadProfile() {
+  try {
+    const r = await fetch('/api/profile');
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    PROFILE = d; PROFILE_ERR = '';
+  } catch (e) { PROFILE_ERR = 'Could not load your profile: ' + (e.message || e); }
+  $('#st-gh .dot').className = 'dot ' + (PROFILE.github_connected ? 'ok' : '');
+  $('#st-gh').title = PROFILE.github_connected ? 'GitHub: @' + PROFILE.github_login : 'GitHub not connected (⚙️ Settings)';
+  renderMe();
+  return PROFILE;
+}
+function renderMe() {
+  const n = PROFILE.name || '';
+  $('#meAv').textContent = n ? n.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase() : '?';
+  $('#meName').textContent = n || 'Set up your profile';
+  $('#meSub').textContent = !PROFILE.setup_done ? 'Setup not finished'
+    : PROFILE.github_connected ? '@' + PROFILE.github_login : 'Edit profile';
+  $('#meBtn').classList.toggle('todo', !PROFILE.setup_done);
+}
+
+/* the name field */
+const nameInp = $('#f-name');
+function clearErr() {
+  $('[data-e="name"]').textContent = ''; nameInp.classList.remove('bad'); $('#setupErr').textContent = '';
+}
+function showErrors(errors) {
+  if (errors?.name) { $('[data-e="name"]').textContent = errors.name; nameInp.classList.add('bad'); }
+}
+nameInp.addEventListener('input', clearErr);
+nameInp.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); (isPage() ? $('#pane1 [data-next]') : $('#setupDone')).click(); }
+});
+
+/* talk to the server: it holds the validation rules */
+async function postProfile(url, body) {
+  let r, d;
+  try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); d = await r.json(); }
+  catch (e) { $('#setupErr').textContent = 'Could not reach 3D Mania: ' + (e.message || e); return null; }
+  if (r.ok) return d;
+  const det = d.detail || {};
+  showErrors(det.errors);
+  $('#setupErr').textContent = typeof det === 'string' ? det : (det.message || 'Could not save.');
+  return { _errors: det.errors || {} };
+}
+
+/* steps */
+function showPane(n, back) {
+  step = n;
+  for (let i = 1; i <= STEPS; i++) {
+    const p = $('#pane' + i); p.classList.toggle('on', i === n); p.classList.toggle('back', !!back);
+    $('#ob' + i).classList.toggle('on', i <= n);
+  }
+  if (n === 2) renderGitHub();
+  setTimeout(() => $(`#pane${n} .inp`)?.focus(), 80);
+}
+$('#pane1 [data-next]').onclick = async () => {  // check the name on the server, then go to GitHub
+  const res = await postProfile('/api/profile/validate', { name: nameInp.value });
+  if (res && !res._errors) showPane(2, false);
+};
+$('#pane2 [data-back]').onclick = () => { stopPoll(); showPane(1, true); };
+$('#obSave').onclick = async () => {  // finish onboarding: GitHub is optional
+  $('#obSave').disabled = true;
+  const d = await postProfile('/api/profile', { name: nameInp.value, setup_done: true });
+  $('#obSave').disabled = false;
+  if (!d) return;
+  if (d._errors) { showPane(1, true); showErrors(d._errors); return; }
+  PROFILE = d; closeSetup();
+};
+
+/* open / close */
+function openSetup(settings) {
+  setupEl.classList.toggle('page', !settings);
+  $('#setupKicker').textContent = settings ? '3D Mania' : 'First launch';
+  $('#setupTitle').innerHTML = settings ? 'Settings' : `Hi, I'm <span class="agent-name">${esc(AGENT)}</span>`;
+  $('#setupSub').textContent = settings ? 'Your name and GitHub connection.'
+    : "Your 3D-making agent. Two quick things and we're ready.";
+  $('#setupErr').textContent = ''; $('#savedNote').textContent = '';
+  nameInp.value = PROFILE.name || ''; clearErr();
+  if (settings) { for (let i = 1; i <= STEPS; i++) $('#pane' + i).classList.add('on'); renderGitHub(); }
+  else showPane(1, false);
+  setupEl.classList.remove('leaving', 'closing'); setupEl.classList.add('open');
+  setTimeout(() => nameInp.focus(), 80);
+}
+function closeSetup() {
+  stopPoll();
+  if (isPage()) {  // first launch: the page lifts away into the app
+    setupEl.classList.add('leaving');
+    setTimeout(() => { setupEl.classList.add('closing'); }, 200);
+    setTimeout(() => setupEl.classList.remove('open', 'page', 'leaving', 'closing'), 450);
+  } else closeModal(setupEl);
+  loadProfile().then(p => { greet(); if (!PROFILE_ERR && !p.setup_done) setTimeout(() => openSetup(false), 500); });
+  input.focus();
+}
+function greet() { $('#hiName').textContent = PROFILE.name ? ' ' + PROFILE.name.split(' ')[0] : ''; }
+$('#settingsBtn').onclick = () => openSetup(true);
+$('#meBtn').onclick = () => openSetup(true);
+$('#setupClose').onclick = closeSetup;
+$('#setupDone').onclick = async () => {  // Settings: save the name
+  $('#savedNote').textContent = '';
+  $('#setupDone').disabled = true;
+  const d = await postProfile('/api/profile', { name: nameInp.value, setup_done: true });
+  $('#setupDone').disabled = false;
+  if (!d || d._errors) return;
+  PROFILE = d; renderMe(); greet(); nameInp.value = PROFILE.name;
+  $('#savedNote').textContent = '✓ Changes saved';
+};
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if ($('#picker').classList.contains('open') && !$('#pickClose').hidden) $('#pickClose').click();
+  else if (setupEl.classList.contains('open') && !isPage()) closeSetup();
+});
+
+let pollTimer = null;
+function stopPoll() { clearTimeout(pollTimer); pollTimer = null; }
+async function renderGitHub(state) {
+  const box = $('#ghBox');
+  const head = `<h3>GitHub <span>· optional</span></h3>`;
+  if (state) { box.innerHTML = head + state; return; }
+  if (PROFILE.github_connected) {
+    box.innerHTML = head + `<p class="ok">✓ Connected as @${esc(PROFILE.github_login)}</p>
+      <p>Vox can push your models to these repos (new branch + pull request, only after you approve):</p>
+      <ul class="repos" id="repoList"><li>Loading…</li></ul>
+      <div class="row-end">
+        ${PROFILE.install_url ? `<a class="btn" href="${esc(PROFILE.install_url)}" target="_blank" rel="noopener">Choose repos on GitHub</a>` : ''}
+        <button class="btn" id="ghRefresh">↻ Refresh</button><button class="btn" id="ghOff">Disconnect</button>
+      </div>`;
+    const list = async refresh => {
+      try {
+        const r = await fetch('/api/github/repos' + (refresh ? '?refresh=1' : '')); const d = await r.json();
+        if (!r.ok) throw new Error(d.detail);
+        $('#repoList').innerHTML = d.repos.length ? d.repos.map(x => `<li>${x.private ? '🔒' : '📂'} ${esc(x.full_name)}</li>`).join('')
+          : '<li>No repos yet: press "Choose repos on GitHub", pick some, then ↻ Refresh.</li>';
+      } catch (e) { $('#repoList').innerHTML = `<li class="error">${esc(e.message)}</li>`; await loadProfile(); }
+    };
+    list(false);
+    $('#ghRefresh').onclick = () => list(true);
+    $('#ghOff').onclick = async () => { await fetch('/api/github/disconnect', { method: 'POST' }); await loadProfile(); renderGitHub(); };
+    return;
+  }
+  if (!PROFILE.github_configured) {
+    box.innerHTML = head + `<p>Lets Vox push your models to your repos. To turn it on, add <code>GITHUB_CLIENT_ID</code>
+      to <code>.env</code> (see the README), restart, and connect here. You can skip this for now.</p>`;
+    return;
+  }
+  box.innerHTML = head + `<p>Lets Vox push your models to repos you choose. You sign in on GitHub's own site;
+    nothing is pushed without your OK.</p><div class="row-end"><button class="btn" id="ghConnect">Connect GitHub</button></div>`;
+  $('#ghConnect').onclick = startDevice;
+}
+async function startDevice() {
+  stopPoll();
+  renderGitHub('<p>Asking GitHub for a code…</p>');
+  let d;
+  try {
+    const r = await fetch('/api/github/device/start', { method: 'POST' }); d = await r.json();
+    if (!r.ok) throw new Error(d.detail);
+  } catch (e) { return renderGitHub(`<p class="error">${esc(e.message)}</p><div class="row-end"><button class="btn" id="ghRetry">Try again</button></div>`), $('#ghRetry').onclick = startDevice; }
+  renderGitHub(`<p>1. Copy this code  2. Open GitHub and paste it  3. Approve. This window updates by itself.</p>
+    <div class="code">${esc(d.user_code)}</div>
+    <div class="row-end"><button class="btn" id="ghCopy">Copy code</button>
+      <a class="btn primary" href="${esc(d.verification_uri)}" target="_blank" rel="noopener">Open GitHub ↗</a></div>
+    <p id="ghWait" style="margin-top:10px">Waiting for you to approve on GitHub…</p>`);
+  $('#ghCopy').onclick = () => { navigator.clipboard?.writeText(d.user_code); $('#ghCopy').textContent = 'Copied ✓'; };
+  const tick = async () => {
+    let r; try { r = await (await fetch('/api/github/device/poll', { method: 'POST' })).json(); } catch { r = { status: 'pending' }; }
+    if (r.status === 'pending') { pollTimer = setTimeout(tick, Math.max(2, d.interval) * 1000); return; }
+    if (r.status === 'connected') {
+      await loadProfile(); renderGitHub();
+      if (!r.stored) $('#setupErr').textContent = "Connected, but this PC has no password store: you'll need to reconnect after a restart.";
+      return;
+    }
+    renderGitHub(`<p class="error">${esc(r.message || 'Sign-in failed.')}</p><div class="row-end"><button class="btn" id="ghRetry">Try again</button></div>`);
+    $('#ghRetry').onclick = startDevice;
+  };
+  pollTimer = setTimeout(tick, Math.max(2, d.interval) * 1000);
+}
+
+/* ---------- start ---------- */
+loadProfile().then(p => {
+  greet();
+  if (PROFILE_ERR) { addBot(`<div class="error">${esc(PROFILE_ERR)}</div>`); return; }
+  if (!p.setup_done) openSetup(false);
+});
+openChat(sessionId, !location.hash.slice(1));
+window.addEventListener('hashchange', () => {
+  const id = location.hash.slice(1);
+  if (id && id !== sessionId) openChat(id);
+});
+</script>
+</body>
+</html>
